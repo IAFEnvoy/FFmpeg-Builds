@@ -8,8 +8,8 @@ on:
         description: Build profile
         type: choice
         required: true
-        default: minimal
-        options: [minimal, full]
+        default: gpu
+        options: [gpu, minimal, full]
       version:
         description: FFmpeg release branch or master
         required: true
@@ -32,11 +32,13 @@ jobs:
         with:
           persist-credentials: false
       - name: Build AnimationAgent export-only EXE
-        if: inputs.profile == 'minimal'
+        if: inputs.profile != 'full'
+        env:
+          PROFILE: ${{ inputs.profile }}
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-win32 nasm pkg-config
-          bash util/animation-agent.sh "$VERSION"
+          sudo apt-get install -y --no-install-recommends g++-mingw-w64-x86-64-win32 cmake ninja-build nasm pkg-config
+          bash util/animation-agent.sh "$VERSION" "$PROFILE"
       - name: Free runner disk space
         if: inputs.profile == 'full'
         run: ./util/free_disk_space.sh
@@ -79,6 +81,14 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: ffmpeg-${{ inputs.version }}-win64-gpl-${{ inputs.profile }}
+      - name: Verify all hardware encoders are registered
+        if: inputs.profile == 'gpu'
+        shell: pwsh
+        run: |
+          $list = & ./bin/ffmpeg.exe -hide_banner -encoders | Out-String
+          foreach ($name in 'h264_nvenc','h264_qsv','h264_amf') {
+            if ($list -notmatch "\b$name\b") { throw "Missing encoder $name" }
+          }
       - name: Test AnimationAgent RGBA and stereo float PCM to H.264/AAC MP4
         shell: pwsh
         run: |
