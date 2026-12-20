@@ -9,7 +9,7 @@ on:
         type: choice
         required: true
         default: gpu
-        options: [gpu, minimal, full]
+        options: [gpu, pro, minimal, full]
       version:
         description: FFmpeg release branch or master
         required: true
@@ -82,7 +82,7 @@ jobs:
         with:
           name: ffmpeg-${{ inputs.version }}-win64-gpl-${{ inputs.profile }}
       - name: Verify all hardware encoders are registered
-        if: inputs.profile == 'gpu'
+        if: inputs.profile == 'gpu' || inputs.profile == 'pro'
         shell: pwsh
         run: |
           $list = & ./bin/ffmpeg.exe -hide_banner -encoders | Out-String

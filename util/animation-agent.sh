@@ -26,7 +26,7 @@ git checkout -q FETCH_HEAD
 make -j"$(nproc)"
 make install
 gpu=()
-if [[ $profile == gpu ]]; then
+if [[ $profile == gpu || $profile == pro ]]; then
   prefix="$work/prefix"
   # Follow the dependency pins used by the upstream image recipes.
   fetch_dep() {
@@ -62,9 +62,25 @@ if [[ $profile == gpu ]]; then
   gpu=(--extra-cflags="-I$prefix/include" --enable-amf --enable-ffnvcodec --enable-nvenc \
        --enable-libvpl --enable-d3d11va --enable-encoder=h264_nvenc,h264_qsv,h264_amf)
 fi
+if [[ $profile == pro ]]; then
+  source "$root/scripts.d/50-x265.sh"
+  fetch_dep x265 "$SCRIPT_REPO" "$SCRIPT_COMMIT"
+  cmake -S "$work/x265/source" -B "$work/x265-build" -GNinja -DCMAKE_SYSTEM_NAME=Windows \
+    -DCMAKE_SYSTEM_PROCESSOR=x86_64 -DCMAKE_C_COMPILER="${cross}gcc" -DCMAKE_CXX_COMPILER="${cross}g++" \
+    -DCMAKE_RC_COMPILER="${cross}windres" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix" \
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_ASM_NASM_FLAGS=-w-macro-params-legacy \
+    -DENABLE_SHARED=OFF -DENABLE_CLI=OFF -DHIGH_BIT_DEPTH=ON -DMAIN12=OFF -DEXPORT_C_API=ON
+  cmake --build "$work/x265-build" --target install -j "$(nproc)"
+  echo 'Libs.private: -lstdc++' >> "$prefix/lib/pkgconfig/x265.pc"
+  gpu+=(--enable-libx265 --enable-encoder=libx265,prores_ks --enable-muxer=mov)
+fi
 cd "$work"
 git clone -q --depth 1 --branch "$branch" https://github.com/FFmpeg/FFmpeg.git ffmpeg
 cd ffmpeg
+if [[ $profile == pro && $version == 8.1 ]]; then
+  git fetch --depth 1 origin fc652537fd46691a7f29c9dcd2de4aaca45cec6f
+  git checkout -q FETCH_HEAD
+fi
 ./configure --enable-cross-compile --target-os=mingw32 --arch=x86_64 --cross-prefix="$cross" \
   --pkg-config=pkg-config --pkg-config-flags=--static --extra-ldflags=-static \
   --enable-gpl --enable-version3 --enable-static --disable-shared --enable-small \
