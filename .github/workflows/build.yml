@@ -1,9 +1,15 @@
 name: AnimationAgent FFmpeg
-run-name: FFmpeg ${{ inputs.version }} · win64 GPL static
+run-name: FFmpeg ${{ inputs.version }} · win64 GPL static · ${{ inputs.profile }}
 
 on:
   workflow_dispatch:
     inputs:
+      profile:
+        description: Build profile
+        type: choice
+        required: true
+        default: minimal
+        options: [minimal, full]
       version:
         description: FFmpeg release branch or master
         required: true
@@ -25,13 +31,22 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Build AnimationAgent export-only EXE
+        if: inputs.profile == 'minimal'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-win32 nasm pkg-config
+          bash util/animation-agent.sh "$VERSION"
       - name: Free runner disk space
+        if: inputs.profile == 'full'
         run: ./util/free_disk_space.sh
       - uses: docker/setup-buildx-action@v4
+        if: inputs.profile == 'full'
         with:
           driver: docker
           buildkitd-config: .github/buildkit.toml
       - name: Build local cross-toolchain and static FFmpeg
+        if: inputs.profile == 'full'
         shell: bash
         run: |
           set -euo pipefail
@@ -43,13 +58,15 @@ jobs:
           esac
           ./makeimage.sh "${args[@]}"
           FFBUILD_OUTPUT_DIR="$PWD/dist" ./build.sh "${args[@]}"
+      - name: Verify package and checksum
+        run: |
           cd dist
           test -s bin/ffmpeg.exe
           test -s LICENSE.txt
           sha256sum bin/*.exe > SHA256SUMS
       - uses: actions/upload-artifact@v7
         with:
-          name: ffmpeg-${{ inputs.version }}-win64-gpl
+          name: ffmpeg-${{ inputs.version }}-win64-gpl-${{ inputs.profile }}
           path: dist/
           if-no-files-found: error
           retention-days: 14
@@ -61,7 +78,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: ffmpeg-${{ inputs.version }}-win64-gpl
+          name: ffmpeg-${{ inputs.version }}-win64-gpl-${{ inputs.profile }}
       - name: Test AnimationAgent RGBA and stereo float PCM to H.264/AAC MP4
         shell: pwsh
         run: |
