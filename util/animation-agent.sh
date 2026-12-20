@@ -71,7 +71,15 @@ if [[ $profile == pro ]]; then
     -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_ASM_NASM_FLAGS=-w-macro-params-legacy \
     -DENABLE_SHARED=OFF -DENABLE_CLI=OFF -DHIGH_BIT_DEPTH=ON -DMAIN12=OFF -DEXPORT_C_API=ON
   cmake --build "$work/x265-build" --target install -j "$(nproc)"
-  echo 'Libs.private: -lstdc++' >> "$prefix/lib/pkgconfig/x265.pc"
+  # Windows static-only builds install the archive and headers without pkg-config metadata.
+  cat > "$prefix/lib/pkgconfig/x265.pc" <<EOF
+Name: x265
+Description: x265 Main10 static
+Version: 4.1
+Libs: -L$prefix/lib -lx265
+Libs.private: -lstdc++ -lm
+Cflags: -I$prefix/include
+EOF
   gpu+=(--enable-libx265 --enable-encoder=libx265,prores_ks --enable-muxer=mov)
 fi
 cd "$work"
