@@ -9,6 +9,12 @@ esac
 version=$1
 profile=${2:-minimal}
 root=$PWD
+media=false
+if [[ $profile == media ]]; then
+  [[ $version == 8.1 ]] || exit 2
+  media=true
+  profile=pro
+fi
 work=$(mktemp -d)
 export PKG_CONFIG_LIBDIR="$work/prefix/lib/pkgconfig"
 export PKG_CONFIG_PATH=''
@@ -82,6 +88,21 @@ Cflags: -I$prefix/include
 EOF
   gpu+=(--enable-libx265 --enable-encoder=libx265,prores_ks --enable-muxer=mov)
 fi
+if $media; then
+  source "$root/scripts.d/50-libvpx.sh"
+  fetch_dep vpx https://github.com/webmproject/libvpx.git "$SCRIPT_COMMIT"
+  (cd "$work/vpx"
+   CROSS="$cross" ./configure --target=x86_64-win64-gcc --prefix="$prefix" --as=nasm \
+     --disable-shared --enable-static --disable-examples --disable-tools --disable-docs \
+     --disable-unit-tests --disable-vp8-encoder --disable-vp9-encoder --enable-vp9-highbitdepth
+   make -j"$(nproc)" && make install)
+  gpu+=(--enable-libvpx --enable-demuxer=mov,matroska --enable-muxer=rawvideo
+        --enable-encoder=rawvideo --enable-decoder=h264,hevc,prores,mpeg4,mjpeg,png,libvpx_vp8,libvpx_vp9
+        --enable-parser=h264,hevc,mpeg4video,mjpeg,vp8,vp9,png
+        --enable-filter=fps,tpad,transpose,hflip,vflip,rotate,setsar,setpts)
+  cp "$work/vpx/LICENSE" "$root/dist/libvpx-LICENSE.txt"
+  cp "$work/vpx/PATENTS" "$root/dist/libvpx-PATENTS.txt"
+fi
 cd "$work"
 git clone -q --depth 1 --branch "$branch" https://github.com/FFmpeg/FFmpeg.git ffmpeg
 cd ffmpeg
@@ -104,3 +125,16 @@ make -j"$(nproc)" ffmpeg.exe
 cp COPYING.GPLv3 "$root/dist/LICENSE.txt"
 printf 'FFmpeg %s\nx264 %s\n' "$(git rev-parse HEAD)" "$x264" >> "$root/dist/versions.txt"
 cp config.h config_components.h "$root/dist/"
+
+if $media; then
+  mkdir -p "$root/sources"
+  for dep in ffmpeg x264 x265 nv amf vpl vpx; do
+    rev=HEAD
+    if [[ $dep == amf ]]; then rev=FETCH_HEAD; fi
+    git -C "$work/$dep" archive --prefix="$dep/" "$rev" | gzip -1 > "$root/sources/$dep.tar.gz"
+  done
+  git -C "$root" archive --prefix=recipe/ HEAD | gzip -1 > "$root/sources/recipe.tar.gz"
+  cp "$root/dist/versions.txt" "$root/sources/"
+  cd "$root/sources"
+  sha256sum *.tar.gz > SHA256SUMS
+fi

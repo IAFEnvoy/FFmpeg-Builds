@@ -1,5 +1,5 @@
 name: AnimationAgent FFmpeg
-run-name: FFmpeg ${{ inputs.version }} · win64 GPL static · ${{ inputs.profile }}
+run-name: FFmpeg ${{ inputs.version }} 路 win64 GPL static 路 ${{ inputs.profile }}
 
 on:
   workflow_dispatch:
@@ -8,8 +8,8 @@ on:
         description: Build profile
         type: choice
         required: true
-        default: gpu
-        options: [gpu, pro, minimal, full]
+        default: media
+        options: [media, gpu, pro, minimal, full]
       version:
         description: FFmpeg release branch or master
         required: true
@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Build AnimationAgent export-only EXE
+      - name: Build AnimationAgent static EXE
         if: inputs.profile != 'full'
         env:
           PROFILE: ${{ inputs.profile }}
@@ -73,6 +73,14 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - uses: actions/upload-artifact@v7
+        if: inputs.profile == 'media'
+        with:
+          name: media-sources
+          path: sources/
+          if-no-files-found: error
+          retention-days: 14
+
   smoke:
     needs: build
     runs-on: windows-latest
@@ -82,7 +90,7 @@ jobs:
         with:
           name: ffmpeg-${{ inputs.version }}-win64-gpl-${{ inputs.profile }}
       - name: Verify all hardware encoders are registered
-        if: inputs.profile == 'gpu' || inputs.profile == 'pro'
+        if: inputs.profile == 'media' || inputs.profile == 'gpu' || inputs.profile == 'pro'
         shell: pwsh
         run: |
           $list = & ./bin/ffmpeg.exe -hide_banner -encoders | Out-String
@@ -106,3 +114,16 @@ jobs:
           try { $proc.StandardInput.BaseStream.Write([byte[]]::new(409600), 0, 409600) }
           finally { $proc.StandardInput.Close() }
           if (!$proc.WaitForExit(60000) -or $proc.ExitCode -ne 0 -or !(Get-Item smoke.mp4).Length) { throw 'MP4 export failed' }
+      - name: Verify media build and RGBA decode
+        if: inputs.profile == 'media'
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path 'bin/ffmpeg.exe').Path
+          $list = & $exe -hide_banner -decoders | Out-String
+          foreach ($name in 'h264','hevc','prores','libvpx','libvpx-vp9') {
+            if ($list -notmatch "(?m)\s$([regex]::Escape($name))\s") { throw "Missing $name" }
+          }
+          & $exe -hide_banner -L
+          & $exe -hide_banner -protocols
+          & $exe -v error -i smoke.mp4 -an -vf 'tpad=stop_mode=clone:stop_duration=0.1,fps=30,scale=32:32' -frames:v 2 -pix_fmt rgba -c:v rawvideo -f rawvideo frames.raw
+          if ($LASTEXITCODE -or (Get-Item frames.raw).Length -ne 8192) { throw 'RGBA decode failed' }
