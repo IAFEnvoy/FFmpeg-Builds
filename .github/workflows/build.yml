@@ -120,10 +120,13 @@ jobs:
         run: |
           $exe = (Resolve-Path 'bin/ffmpeg.exe').Path
           $list = & $exe -hide_banner -decoders | Out-String
-          foreach ($name in 'h264','hevc','prores','libvpx','libvpx-vp9') {
+          foreach ($name in 'h264','hevc','prores','libvpx','libvpx-vp9','aac','opus','mp3float','vorbis','pcm_s16le') {
             if ($list -notmatch "(?m)\s$([regex]::Escape($name))\s") { throw "Missing $name" }
           }
           & $exe -hide_banner -L
           & $exe -hide_banner -protocols
           & $exe -v error -i smoke.mp4 -an -vf 'tpad=stop_mode=clone:stop_duration=0.1,fps=30,scale=32:32' -frames:v 2 -pix_fmt rgba -c:v rawvideo -f rawvideo frames.raw
           if ($LASTEXITCODE -or (Get-Item frames.raw).Length -ne 8192) { throw 'RGBA decode failed' }
+
+          & $exe -nostdin -v error -ss 0.1 -i smoke.mp4 -t 0.2 -map 0:a:0 -vn -af 'aresample=48000:async=1:first_pts=0' -ac 2 -c:a pcm_f32le -f f32le decoded.raw
+          if ($LASTEXITCODE -or (Get-Item decoded.raw).Length -ne 76800) { throw 'AAC trim and PCM decode failed' }

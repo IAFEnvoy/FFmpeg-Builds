@@ -96,7 +96,11 @@ if $media; then
      --disable-shared --enable-static --disable-examples --disable-tools --disable-docs \
      --disable-unit-tests --disable-vp8-encoder --disable-vp9-encoder --enable-vp9-highbitdepth
    make -j"$(nproc)" && make install)
-  gpu+=(--enable-libvpx --enable-demuxer=mov,matroska --enable-muxer=rawvideo
+  gpu+=(--enable-libvpx --enable-demuxer=mov,matroska --enable-muxer=rawvideo,pcm_f32le,wav
+        --enable-encoder=pcm_f32le,pcm_s16le
+        --enable-decoder=aac,aac_latm,mp3float,opus,vorbis,flac,alac,ac3,eac3,pcm_s16le,pcm_s24le,pcm_s32le,pcm_s16be,pcm_s24be,pcm_s32be,pcm_f32be
+        --enable-parser=aac,aac_latm,mpegaudio,opus,vorbis,flac,ac3
+        --enable-filter=atempo,asetpts,afade,volume,pan
         --enable-encoder=rawvideo --enable-decoder=h264,hevc,prores,mpeg4,mjpeg,png,libvpx_vp8,libvpx_vp9
         --enable-parser=h264,hevc,mpeg4video,mjpeg,vp8,vp9,png
         --enable-filter=fps,tpad,transpose,hflip,vflip,rotate,setsar,setpts)
