@@ -1,0 +1,25 @@
+name: Verify AnimationAgent media sources
+on:
+  push:
+    branches: [codex/verify-media-sources]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check original source and binary artifacts against distribution pins
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/${GITHUB_REPOSITORY}/actions/artifacts/17508120589/zip > media-sources.zip
+          gh api repos/${GITHUB_REPOSITORY}/actions/artifacts/17506354401/zip > media-bin.zip
+          unzip -p media-bin.zip bin/ffmpeg.exe > verify/ffmpeg/ffmpeg.exe
+          sha256sum media-sources.zip verify/ffmpeg/ffmpeg.exe
+          python3 verify/check-sources.py media-sources.zip
