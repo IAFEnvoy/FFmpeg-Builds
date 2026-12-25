@@ -1,0 +1,60 @@
+name: Publish AnimationAgent FFmpeg
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        type: string
+        description: Successful media build matching publish/ffmpeg/versions.txt
+        default: '50962614897'
+        required: true
+      mode:
+        type: choice
+        description: Create a new draft or public release
+        options: [draft, publish]
+        default: draft
+        required: true
+permissions:
+  actions: read
+  contents: write
+concurrency: publish-animationagent-media
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify build provenance, binaries and complete corresponding source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN" =~ ^[0-9]+$ ]]
+          api="repos/$GITHUB_REPOSITORY/actions/runs/$RUN"
+          sha=$(gh api "$api" | jq -er 'select(.conclusion=="success" and .path==".github/workflows/build.yml") | .head_sha')
+          grep -F "tree/${sha:0:7} (" publish/ffmpeg/versions.txt | grep -F "run $RUN)"
+          gh api "$api/artifacts?per_page=100" > artifacts.json
+          for name in media-sources ffmpeg-8.1-win64-gpl-media; do
+            item=$(jq -ce --arg name "$name" '[.artifacts[]|select(.name==$name and .expired==false)] | select(length==1) | .[0]' artifacts.json)
+            id=$(jq -r .id <<<"$item")
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$name.zip"
+            echo "$(jq -r '.digest | ltrimstr("sha256:")' <<<"$item")  $name.zip" | sha256sum -c -
+          done
+          unzip -p ffmpeg-8.1-win64-gpl-media.zip bin/ffmpeg.exe > publish/ffmpeg/ffmpeg.exe
+          python3 publish/check-sources.py media-sources.zip
+          sha256sum *.zip > SHA256SUMS
+          echo "BUILD_SHA=$sha" >> "$GITHUB_ENV"
+      - name: Create immutable versioned assets without overwriting earlier releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run_id }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          flags=()
+          if [[ "$MODE" == draft ]]; then flags+=(--draft); fi
+          tag="media-8.1-$RUN"
+          gh release create "$tag" --target "$BUILD_SHA" --title "FFmpeg 8.1 · AnimationAgent Win64 GPL · $RUN"             --notes "Windows x64 media build. Download media-sources.zip for the complete corresponding sources and build recipe. Build: https://github.com/$GITHUB_REPOSITORY/actions/runs/$RUN"             "${flags[@]}" ffmpeg-8.1-win64-gpl-media.zip media-sources.zip SHA256SUMS publish/ffmpeg/versions.txt
